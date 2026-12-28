@@ -1,0 +1,8 @@
+name = "einvoice-gate"
+main = "src/index.js"
+compatibility_date = "2024-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[[kv_namespaces]]
+binding = "EINVOICE_KV"
+id = "04eb48f3d71b4e48a7e334c722d53c63"

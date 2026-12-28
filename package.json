@@ -1,0 +1,23 @@
+{
+  "name": "einvoice-gate",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "EU e-invoice parse, validate, generate API on Cloudflare Workers (XRechnung, ZUGFeRD)",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@payai/facilitator": "^2.4.6",
+    "@x402/core": "^2.28.0",
+    "@x402/evm": "^2.28.0",
+    "@x402/extensions": "^2.28.0",
+    "@x402/hono": "^2.28.0",
+    "hono": "^4.13.13",
+    "pdf-lib": "^1.17.1"
+  },
+  "devDependencies": {
+    "wrangler": "^4.54.0"
+  }
+}
