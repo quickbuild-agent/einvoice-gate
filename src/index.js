@@ -34,6 +34,12 @@ import { validateGenerateInput } from './generator-input.js';
 import { canonicalInvoice, invalidSampleXml } from './samples.js';
 import { clientIp, consumeFreeRequest, getFreeRemaining } from './ratelimit.js';
 import {
+  shouldCount,
+  buildEvent,
+  recordRequest,
+  readStats,
+} from './telemetry.js';
+import {
   buildAgentManifest,
   buildEinvoiceNetwork,
   buildLinksJson,
@@ -131,6 +137,13 @@ app.get('/einvoice-assistant.network.json', (c) => {
   return corsJson(buildEinvoiceNetwork(origin));
 });
 app.get('/links.json', (c) => corsJson(buildLinksJson()));
+
+app.get('/api/stats', async (c) =>
+  c.json(await readStats(c.env, 7), 200, {
+    'cache-control': 'no-store',
+    'access-control-allow-origin': '*',
+  }),
+);
 
 app.get('/health', (c) =>
   c.json({
@@ -427,8 +440,19 @@ app.get('/runtime/*', serveAgenticAsset);
 app.get('/bridge/*', serveAgenticAsset);
 
 export default {
-  fetch(request, env, ctx) {
-    return app.fetch(request, env, ctx);
+  async fetch(request, env, ctx) {
+    const response = await app.fetch(request, env, ctx);
+    try {
+      const pathname = new URL(request.url).pathname;
+      if (shouldCount(request, pathname)) {
+        const event = buildEvent(request, response);
+        const task = recordRequest(env, event).catch(() => {});
+        if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(task);
+      }
+    } catch {
+      // telemetry must never affect responses
+    }
+    return response;
   },
 };
 
