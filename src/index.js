@@ -33,6 +33,12 @@ import { generateInvoice, generateCiiXml, generateZugferdPdf } from './generator
 import { validateGenerateInput } from './generator-input.js';
 import { canonicalInvoice, invalidSampleXml } from './samples.js';
 import { clientIp, consumeFreeRequest, getFreeRemaining } from './ratelimit.js';
+import {
+  buildAgentManifest,
+  buildEinvoiceNetwork,
+  buildLinksJson,
+  corsJson,
+} from './agentic.js';
 
 const BASE = PAYMENT.network;
 
@@ -118,6 +124,13 @@ app.options('*', (c) =>
 );
 
 app.get('/', (c) => c.html(renderLandingHtml()));
+
+app.get('/agent-manifest.json', (c) => corsJson(buildAgentManifest()));
+app.get('/einvoice-assistant.network.json', (c) => {
+  const origin = new URL(c.req.url).origin;
+  return corsJson(buildEinvoiceNetwork(origin));
+});
+app.get('/links.json', (c) => corsJson(buildLinksJson()));
 
 app.get('/health', (c) =>
   c.json({
@@ -389,6 +402,29 @@ async function generateHandler(c) {
 app.post(VALIDATE_PATH, ingestMiddleware, parsePayloadMiddleware, freeOrPaidGate, validateHandler);
 app.post(PARSE_PATH, ingestMiddleware, parsePayloadMiddleware, freeOrPaidGate, parseHandler);
 app.post(GENERATE_PATH, generatePaymentGate, generateHandler);
+
+const AGENTIC_ASSET_PREFIXES = ['/runtime/', '/bridge/'];
+const AGENTIC_ASSET_EXACT = new Set(['/site.js', '/site-actions.js']);
+
+function isAgenticPublicPath(pathname) {
+  if (AGENTIC_ASSET_EXACT.has(pathname)) return true;
+  return AGENTIC_ASSET_PREFIXES.some((p) => pathname.startsWith(p));
+}
+
+async function serveAgenticAsset(c) {
+  if (!c.env.ASSETS) return c.notFound();
+  const assetRes = await c.env.ASSETS.fetch(c.req.raw);
+  if (assetRes.status === 404) return c.notFound();
+  if (!isAgenticPublicPath(new URL(c.req.url).pathname)) return assetRes;
+  const h = new Headers(assetRes.headers);
+  h.set('access-control-allow-origin', '*');
+  return new Response(assetRes.body, { status: assetRes.status, headers: h });
+}
+
+app.get('/site.js', serveAgenticAsset);
+app.get('/site-actions.js', serveAgenticAsset);
+app.get('/runtime/*', serveAgenticAsset);
+app.get('/bridge/*', serveAgenticAsset);
 
 export default {
   fetch(request, env, ctx) {

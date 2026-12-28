@@ -14,6 +14,7 @@ From **2027**, German B2B suppliers must issue structured e-invoices. Compliance
 |--------|--------|---------|
 | **Human** | `GET /`, `GET /docs` | Interactive drag-and-drop **XML / ZUGFeRD PDF** viewer and validator |
 | **Agentic discovery** | `/.well-known/agent.json`, `/llms.txt`, `/.well-known/x402`, `/openapi.json`, `/health` | Capability discovery, pricing, and OpenAPI for LLMs and agents |
+| **Agentic Web MVP** | `GET /agent-manifest.json`, `GET /einvoice-assistant.network.json`, `GET /runtime/*`, in-browser assistant on `GET /` | [Cognizant Agentic Web](https://github.com/cognizant-ai-labs/agentic-web) Profile 0.2/0.3 (nsDeploy BYOK in browser). Conformance: `node /tmp/agentic-web/conformance/check_site.mjs <origin>` |
 | **B2B API** | `POST /v1/validate`, `POST /v1/parse`, `POST /v1/generate` | Validate, parse to JSON, generate `xrechnung-cii`, `xrechnung-ubl`, or `zugferd-pdf` |
 
 Generated PDFs are labeled honestly as **Hybrid ZUGFeRD / Factur-X PDF (embedded factur-x.xml + EN 16931 XML)**—we do **not** claim PDF/A-3B.

@@ -221,6 +221,7 @@ ul { margin: .5rem 0; padding-left: 1.25rem; }
 <tr><td>x402 Base USDC</td><td>$0.02 USDC validate/parse; $0.05 USDC generate</td><td>HTTP 402 with <code>payment-required</code>; retry with x402 payment signature on Base (<code>${PAYMENT.network}</code>).</td></tr>
 </tbody>
 </table>
+<p>Need a monthly invoice, higher volume, or having trouble paying? Email <a href="mailto:quickbuild@mail.grokbot.com">quickbuild@mail.grokbot.com</a>.</p>
 
 <h2>Validation scope &amp; accuracy</h2>
 <div class="note">

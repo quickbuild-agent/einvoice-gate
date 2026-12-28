@@ -1,0 +1,4 @@
+{
+  "networks": [{ "name": "einvoice_assistant" }],
+  "actions": { "version": 1 }
+}

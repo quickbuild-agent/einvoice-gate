@@ -43,6 +43,25 @@ th, td { border-bottom: 1px solid #2a3548; padding: .45rem .35rem; text-align: l
 .hidden { display: none; }
 #summary { font-size: .9rem; }
 small { color: var(--muted); }
+.assistant { margin-top: 1rem; }
+#agent-app {
+  --ns-font: system-ui, sans-serif;
+  --ns-bg: #1a2332;
+  --ns-fg: #e7ecf3;
+  --ns-primary: #3d9cf5;
+  --ns-accent: #3d9cf5;
+  --ns-border: #2a3548;
+  --ns-panelbg: #1a2332;
+  --ns-msgbg: #243044;
+  --ns-muted: #9aa8bc;
+}
+.assistant-panels { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 12px; margin-top: 12px; }
+#agent-app.ns-composed-app [data-ns-slot="chat"] { height: 420px; }
+#agent-app .ns-chat { background: var(--ns-bg); }
+#agent-app button { margin: 0; }
+.assistant-note { font-size: .85rem; color: var(--muted); }
+.qa-row { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0; }
+#qa-out { font-size: .85rem; max-height: 200px; overflow: auto; }
 </style>
 </head>
 <body>
@@ -107,8 +126,30 @@ print(r.json())</pre>
     <p id="kofiMsg" style="font-size:.9rem;color:var(--muted)"></p>
     <p><small>x402: validate/parse <strong>0.02 USDC</strong>, generate <strong>0.05 USDC</strong> on Base (USDC).</small></p>
     <p><small>ZUGFeRD PDF output: hybrid ZUGFeRD / Factur-X PDF (embedded factur-x.xml + EN 16931 XML).</small></p>
+    <p><small>Need a monthly invoice, higher volume, or having trouble paying? Email <a href="mailto:quickbuild@mail.grokbot.com">quickbuild@mail.grokbot.com</a>.</small></p>
+  </section>
+  <section class="card assistant" id="assistant" aria-labelledby="assistant-heading">
+    <h2 id="assistant-heading" style="margin-top:0;font-size:1.1rem">In-Browser Agentic Assistant</h2>
+    <p class="assistant-note">Client-side BYOK only — your LLM key stays in the browser. Grounded actions call <code>POST /v1/validate</code>, <code>POST /v1/parse</code>, and <code>GET /api/samples/:name/result</code> on this origin. Runtime: <a href="/runtime/LICENSE.txt" style="color:var(--accent)">nsDeploy (Apache 2.0)</a>.</p>
+    <p><strong>Quick validation (grounded API, no LLM)</strong></p>
+    <div class="qa-row">
+      <button type="button" class="sample" id="qa-xrechnung" data-qa="xrechnung-cii">XRechnung CII sample</button>
+      <button type="button" class="sample" id="qa-zugferd" data-qa="zugferd-pdf">ZUGFeRD PDF sample</button>
+      <button type="button" class="sample" id="qa-invalid" data-qa="invalid-xml">Invalid sample</button>
+    </div>
+    <pre id="qa-out" class="hidden"></pre>
+    <p id="assistant-status" role="status" class="assistant-note">Connecting the assistant…</p>
+    <div id="agent-app" style="--ns-primary:#3d9cf5">
+      <div data-ns-slot="header"></div>
+      <div class="assistant-panels">
+        <div data-ns-slot="chat"></div>
+        <div data-ns-slot="agents"></div>
+      </div>
+      <div data-ns-slot="settings"></div>
+    </div>
   </section>
 </main>
+<script type="module" src="/site.js"></script>
 <script>
 (function () {
   var origin = window.location.origin;
@@ -248,6 +289,27 @@ print(r.json())</pre>
     for (var i = 0; i < 16; i++) s += chars.charAt(Math.floor(Math.random() * chars.length));
     document.getElementById("eiKey").value = s;
     document.getElementById("kofiMsg").textContent = "Generated key (pay on Ko-fi with this in your message to load credits).";
+  });
+  document.querySelectorAll("[data-qa]").forEach(function (btn) {
+    btn.addEventListener("click", async function () {
+      var name = btn.getAttribute("data-qa");
+      var out = document.getElementById("qa-out");
+      out.classList.remove("hidden");
+      out.textContent = "Loading " + name + "…";
+      var res = await fetch(origin + "/api/samples/" + name + "/result");
+      var j = await res.json();
+      if (j.xml) {
+        xmlBox.value = j.xml;
+        fileInput.value = "";
+      }
+      if (j.parsed) setSummary(j.parsed);
+      if (j.validation) setReport(j.validation);
+      out.textContent = JSON.stringify({
+        sample: name,
+        valid: j.validation && j.validation.valid,
+        errorCount: j.validation && j.validation.errors ? j.validation.errors.length : 0,
+      }, null, 2);
+    });
   });
   document.getElementById("btnCredits").addEventListener("click", async function () {
     var k = document.getElementById("eiKey").value.trim();

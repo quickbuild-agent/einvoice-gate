@@ -36,6 +36,20 @@ function req(url, init = {}, e = env()) {
   return app.request(url, init, e);
 }
 
+describe('support contact', () => {
+  it('GET / and GET /docs include support mailto and copy', async () => {
+    const supportText =
+      'Need a monthly invoice, higher volume, or having trouble paying?';
+    const mailto = 'mailto:quickbuild@mail.grokbot.com';
+    for (const path of ['/', '/docs']) {
+      const res = await req(`http://localhost${path}`);
+      const html = await res.text();
+      assert.ok(html.includes(mailto), path);
+      assert.ok(html.includes(supportText), path);
+    }
+  });
+});
+
 describe('discovery', () => {
   for (const path of [
     '/health',

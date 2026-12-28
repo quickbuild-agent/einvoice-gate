@@ -6,3 +6,8 @@ compatibility_flags = ["nodejs_compat"]
 [[kv_namespaces]]
 binding = "EINVOICE_KV"
 id = "04eb48f3d71b4e48a7e334c722d53c63"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
