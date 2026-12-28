@@ -113,6 +113,7 @@ function parseCii(xml) {
   };
 
   const due_date = parseCiiDate(innerBlock(settlement, 'SpecifiedTradePaymentTerms') || '');
+  const payment_terms = childText(innerBlock(settlement, 'SpecifiedTradePaymentTerms') || '', 'Description');
   const payMeans = innerBlock(settlement, 'SpecifiedTradeSettlementPaymentMeans') || '';
   const payment = {
     means_code: childText(payMeans, 'TypeCode'),
@@ -135,6 +136,8 @@ function parseCii(xml) {
     vat_breakdown,
     totals,
     payment,
+    payment_terms: payment_terms ? payment_terms : null,
+    document_root: 'CrossIndustryInvoice',
     customization_id: childText(innerBlock(root, 'ExchangedDocumentContext') || '', 'GuidelineSpecifiedDocumentContextParameter') ?
       childText(
         innerBlock(innerBlock(root, 'ExchangedDocumentContext') || '', 'GuidelineSpecifiedDocumentContextParameter') || '',
@@ -227,6 +230,8 @@ function parseUbl(xml, kind) {
   };
 
   const due_date = childText(innerBlock(innerBlock(root, 'PaymentMeans') || '', 'PaymentTerms') || '', 'PaymentDueDate');
+  const termsBlock = innerBlock(root, 'PaymentTerms');
+  const payment_terms = termsBlock ? childText(termsBlock, 'Note') : null;
   const payMeans = innerBlock(root, 'PaymentMeans') || '';
   const payment = {
     means_code: childText(payMeans, 'PaymentMeansCode'),
@@ -249,6 +254,9 @@ function parseUbl(xml, kind) {
     vat_breakdown,
     totals,
     payment,
+    payment_terms: payment_terms ? payment_terms : null,
+    document_root: kind === 'CreditNote' ? 'CreditNote' : 'Invoice',
+    customization_id: childText(root, 'CustomizationID'),
   };
 }
 
@@ -318,9 +326,49 @@ function assertXmlRootWellFormed(xml) {
   if (!closeRe.test(xml)) throw new Error('malformed XML: unclosed root element');
 }
 
+function xmpValue(xmp, name) {
+  const re = new RegExp(`<(?:[A-Za-z0-9._-]+:)?${name}\\b[^>]*>([\\s\\S]*?)</(?:[A-Za-z0-9._-]+:)?${name}>`, 'i');
+  const m = xmp.match(re);
+  return m ? decodeXmlText(m[1].trim()) : null;
+}
+
+/** Read Factur-X/ZUGFeRD container facts from a hybrid PDF (XMP profile, /AF, OutputIntent, version). */
+export async function readPdfContainer(pdfBytes) {
+  const doc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+  const header = new TextDecoder('latin1').decode(pdfBytes.slice(0, 16));
+  const vm = header.match(/%PDF-(\d\.\d)/);
+  let xmp = null;
+  const metaRef = doc.catalog.get(PDFName.of('Metadata'));
+  if (metaRef) {
+    const stream = doc.context.lookup(metaRef);
+    if (stream instanceof PDFStream) {
+      try {
+        const text = new TextDecoder('utf-8').decode(decompressPdfStream(stream.getContents(), stream.dict));
+        xmp = {
+          document_type: xmpValue(text, 'DocumentType'),
+          document_filename: xmpValue(text, 'DocumentFileName'),
+          version: xmpValue(text, 'Version'),
+          conformance_level: xmpValue(text, 'ConformanceLevel'),
+        };
+      } catch {
+        xmp = null;
+      }
+    }
+  }
+  const af = doc.catalog.get(PDFName.of('AF'));
+  const oi = doc.catalog.get(PDFName.of('OutputIntents'));
+  return {
+    pdf_version: vm ? vm[1] : null,
+    has_af: Boolean(af),
+    has_output_intent: Boolean(oi),
+    xmp,
+  };
+}
+
 export async function parseInvoiceInput(input, contentType = '') {
   let xml = null;
   let formatHint = null;
+  let pdfContainer = null;
   if (typeof input === 'string') {
     xml = input.trim();
     if (!xml) throw new Error('empty body');
@@ -335,6 +383,11 @@ export async function parseInvoiceInput(input, contentType = '') {
       }
       formatHint = 'zugferd-pdf';
       if (!xml) throw new Error('No embedded XML found in PDF');
+      try {
+        pdfContainer = await readPdfContainer(input);
+      } catch {
+        pdfContainer = null;
+      }
     } else {
       xml = new TextDecoder('utf-8').decode(input).trim();
       if (!xml) throw new Error('empty body');
@@ -342,7 +395,9 @@ export async function parseInvoiceInput(input, contentType = '') {
   } else {
     throw new Error('Unsupported input type');
   }
-  return parseXmlInvoice(xml, formatHint);
+  const parsed = parseXmlInvoice(xml, formatHint);
+  if (pdfContainer) parsed.pdf_container = pdfContainer;
+  return parsed;
 }
 
 export function parseXmlInvoice(xml, formatHint = null) {
@@ -350,7 +405,10 @@ export function parseXmlInvoice(xml, formatHint = null) {
   const root = rootLocalName(xml);
   let parsed;
   if (root === 'CrossIndustryInvoice') parsed = parseCii(xml);
-  else if (root === 'Invoice' || root === 'CreditNote') parsed = parseUbl(xml, root);
+  else if (root === 'Invoice' || root === 'CreditNote') {
+    parsed = parseUbl(xml, root);
+    if (root === 'CreditNote' && !parsed.type_code) parsed.type_code = '381';
+  }
   else throw new Error(`Unknown invoice XML root: ${root}`);
   if (formatHint === 'zugferd-pdf') {
     parsed.format = 'zugferd-pdf';

@@ -5,6 +5,14 @@ import { validateGenerateInput } from './generator-input.js';
 export const HYBRID_ZUGFERD_LABEL =
   'Hybrid ZUGFeRD / Factur-X PDF (embedded factur-x.xml + EN 16931 XML)';
 
+/**
+ * Guideline ID written into the factur-x.xml embedded in generated hybrid PDFs.
+ * Must agree with XMP fx:ConformanceLevel "EN 16931" (Factur-X 1.0).
+ * Plain XML outputs (xrechnung-cii / xrechnung-ubl) keep the XRechnung 3.0 guideline.
+ */
+export const FACTURX_PDF_GUIDELINE_ID = 'urn:cen.eu:en16931:2017';
+export const FACTURX_PDF_CONFORMANCE_LEVEL = 'EN 16931';
+
 function ciiDate(iso) {
   return iso ? iso.replace(/-/g, '') : '';
 }
@@ -221,7 +229,7 @@ async function embedXmlInPdf(pdfDoc, xml, invoice) {
       <fx:DocumentType>INVOICE</fx:DocumentType>
       <fx:DocumentFileName>${fileName}</fx:DocumentFileName>
       <fx:Version>1.0</fx:Version>
-      <fx:ConformanceLevel>BASIC</fx:ConformanceLevel>
+      <fx:ConformanceLevel>${FACTURX_PDF_CONFORMANCE_LEVEL}</fx:ConformanceLevel>
     </rdf:Description>
   </rdf:RDF>
 </x:xmpmeta>
@@ -235,10 +243,19 @@ async function embedXmlInPdf(pdfDoc, xml, invoice) {
   pdfDoc.setTitle(`Invoice ${invoice.invoice_number}`);
   pdfDoc.setProducer('E-Invoice Gate');
   pdfDoc.setSubject(HYBRID_ZUGFERD_LABEL);
+
+  // OutputIntent (sRGB). This marks the intended output colour space; it is not a PDF/A conformance claim.
+  const outputIntent = pdfDoc.context.obj({
+    Type: 'OutputIntent',
+    S: 'GTS_PDFA1',
+    OutputConditionIdentifier: 'sRGB IEC61966-2.1',
+    Info: 'sRGB IEC61966-2.1',
+  });
+  pdfDoc.catalog.set(PDFName.of('OutputIntents'), pdfDoc.context.obj([outputIntent]));
 }
 
 export async function generateZugferdPdf(invoice) {
-  const xml = generateCiiXml(invoice);
+  const xml = generateCiiXml({ ...invoice, customization_id: FACTURX_PDF_GUIDELINE_ID });
   const pdfDoc = await PDFDocument.create();
   const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const bold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);

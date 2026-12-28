@@ -68,6 +68,7 @@ small { color: var(--muted); }
 <header>
   <h1>E-Invoice Gate</h1>
   <p class="sub">EN 16931 &amp; XRechnung 3.0 (BR-DE) viewer &amp; validator — CII, UBL, ZUGFeRD / Factur-X</p>
+  <p class="sub">Results are <strong>Pre-flight JS Checks (not full KoSIT EN 16931)</strong>. A green result is not a KoSIT/Schematron certification; run the official KoSIT validator on the extracted XML for the final verdict.</p>
 </header>
 <main>
   <section class="card">
@@ -206,7 +207,11 @@ print(r.json())</pre>
     var tbody = document.querySelector("#report tbody");
     tbody.innerHTML = "";
     if (!report) { st.textContent = ""; return; }
-    st.innerHTML = report.valid ? '<span class="badge-ok">VALID</span>' : '<span class="badge-err">INVALID</span>';
+    var layerBadge = ' <span class="badge-layer" style="display:inline-block;margin-left:.4rem;padding:.1rem .45rem;border:1px solid #c9a227;border-radius:6px;color:#f0d27a;font-size:.8rem;font-weight:600">Pre-flight JS Checks (not full KoSIT EN 16931)</span>';
+    st.innerHTML = (report.valid ? '<span class="badge-ok">VALID</span>' : '<span class="badge-err">INVALID</span>') + layerBadge;
+    if (report.validation_layer && report.validation_layer.authoritative_reference) {
+      st.innerHTML += '<br><small>' + esc(report.validation_layer.scope || '') + '. ' + esc(report.validation_layer.authoritative_reference) + '.</small>';
+    }
     var rows = (report.errors || []).concat(report.warnings || []);
     rows.forEach(function (r) {
       var tr = document.createElement("tr");

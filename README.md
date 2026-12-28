@@ -21,6 +21,13 @@ Generated PDFs are labeled honestly as **Hybrid ZUGFeRD / Factur-X PDF (embedded
 
 ### Validation scope
 
+**Two-layer boundary.** `/v1/validate` runs **pre-flight JS checks** only (`validation_layer.layer = "pre-flight-js"`): deterministic checks for BR-CO arithmetic, BR-DE presence (including BR-DE-15, BR-DE-16, BR-DE-18 Skonto), ISO 4217 codelist (BR-CL-16), dates, and CreditNote handling. This is **not** full KoSIT/Schematron EN 16931 certification. The UI badges results as "Pre-flight JS Checks (not full KoSIT EN 16931)". For the final verdict, extract `factur-x.xml` and run the official KoSIT validator.
+
+Generated hybrid PDFs write Guideline ID `urn:cen.eu:en16931:2017` in the embedded XML and `fx:ConformanceLevel` `EN 16931` in XMP so the two agree. A mismatch on an uploaded PDF is reported as warning `FX-PROFILE-MISMATCH`.
+
+Rule-family fixtures live in `test/preflight-feedback.test.js` (clean invoice, CreditNote 381 with negative amounts, broken BR-CO / BR-DE-15 / BR-DE-16 / BR-CL-16 / BR-DE-18, and PDF Guideline ID vs XMP).
+
+
 - EN 16931 mandatory **BT-*** fields  
 - Arithmetic **BR-CO-10** … **BR-CO-17**  
 - German **BR-DE** rules for **XRechnung 3.0**  

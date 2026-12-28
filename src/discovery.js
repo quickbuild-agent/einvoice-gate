@@ -228,6 +228,7 @@ ul { margin: .5rem 0; padding-left: 1.25rem; }
 <ul>
 <li>EN 16931 structural fields (<code>BT-*</code> business terms)</li>
 <li>Accounting math rules <code>BR-CO-10</code> … <code>BR-CO-17</code></li>
+<li><strong>Validation layer: pre-flight-js.</strong> These are deterministic JS pre-flight checks (BR-CO arithmetic, BR-DE presence including BR-DE-15/16/18, ISO 4217 codelist BR-CL-16, dates, CreditNote handling) — not full KoSIT/Schematron EN 16931 certification. Run the official KoSIT validator on the extracted XML for the final EN 16931 / XRechnung verdict. Every <code>/v1/validate</code> response states this in <code>validation_layer</code>.</li>
 <li>German <code>BR-DE</code> XRechnung 3.0 profile rules</li>
 <li>ISO 13616 IBAN mod-97 checksum (<code>BR-DE-IBAN</code>)</li>
 <li>Generated PDFs are labeled honestly as: <strong>${hybrid}</strong> (embedded <code>factur-x.xml</code> + EN 16931 XML; we do not claim PDF/A conformance).</li>
