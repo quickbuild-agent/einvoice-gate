@@ -134,30 +134,65 @@ function bumpCapped(obj, key, cap) {
   obj[key] = 1;
 }
 
-export async function recordRequest(env, event) {
-  const kv = env && env.EINVOICE_KV;
-  if (!kv || typeof kv.get !== 'function' || typeof kv.put !== 'function') return;
-  const day = event.day || utcDay();
-  const shard = event.shard ?? Math.floor(Math.random() * STATS_SHARDS);
-  const key = shardKey(day, shard);
-  let stats = emptyDay(day);
-  try {
-    const raw = await kv.get(key);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      stats = { ...stats, ...parsed, date: day };
-      stats.by_route = { ...(parsed.by_route || {}) };
-      stats.by_source = { ...(parsed.by_source || {}) };
-    }
-  } catch {
-    // corrupt value: restart the day rather than fail the request
+// Telemetry backend: SQLite Durable Object (TELEMETRY_DO). NEVER writes to EINVOICE_KV.
+// If TELEMETRY_DO is absent (unit tests) or fails, counters fall back to isolate memory.
+const memoryByEnv = new WeakMap();
+const memoryNoEnv = new Map();
+
+function memoryFor(env) {
+  if (!env || typeof env !== 'object') return memoryNoEnv;
+  let m = memoryByEnv.get(env);
+  if (!m) {
+    m = new Map();
+    memoryByEnv.set(env, m);
   }
-  stats.total = (Number(stats.total) || 0) + 1;
+  return m;
+}
+
+export function telemetryStub(env) {
+  const ns = env && env.TELEMETRY_DO;
+  if (!ns || typeof ns.idFromName !== 'function' || typeof ns.get !== 'function') return null;
+  return ns.get(ns.idFromName('global'));
+}
+
+export async function doCall(env, path, body) {
+  const stub = telemetryStub(env);
+  if (!stub) return null;
+  const res = await stub.fetch('https://telemetry-do' + path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body || {}),
+  });
+  if (!res.ok) throw new Error('telemetry do ' + path + ' ' + res.status);
+  return res.json();
+}
+
+function memoryRecord(env, event) {
+  const day = event.day || utcDay();
+  const memoryDays = memoryFor(env);
+  let stats = memoryDays.get(day);
+  if (!stats) {
+    stats = emptyDay(day);
+    memoryDays.set(day, stats);
+  }
+  stats.total += 1;
   bumpCapped(stats.by_route, event.route || 'other', MAX_ROUTE_KEYS);
   bumpCapped(stats.by_source, event.source || 'direct', MAX_SOURCE_KEYS);
-  if (event.status === 402) stats.paid_402 = (Number(stats.paid_402) || 0) + 1;
-  if (event.paidOk) stats.paid_ok = (Number(stats.paid_ok) || 0) + 1;
-  await kv.put(key, JSON.stringify(stats), { expirationTtl: STATS_TTL_SECONDS });
+  if (event.status === 402) stats.paid_402 += 1;
+  if (event.paidOk) stats.paid_ok += 1;
+}
+
+export async function recordRequest(env, event) {
+  const ev = { ...event, day: event.day || utcDay() };
+  if (telemetryStub(env)) {
+    try {
+      await doCall(env, '/record', { event: ev, caps: { maxRouteKeys: MAX_ROUTE_KEYS, maxSourceKeys: MAX_SOURCE_KEYS } });
+      return;
+    } catch {
+      // DO unavailable: keep counting in memory, never fall back to KV writes
+    }
+  }
+  memoryRecord(env, ev);
 }
 
 export function buildEvent(request, response, now = new Date()) {
@@ -171,25 +206,43 @@ export function buildEvent(request, response, now = new Date()) {
   };
 }
 
-export async function readStats(env, days = 7, now = new Date()) {
-  const kv = env && env.EINVOICE_KV;
-  const out = [];
-  for (let i = 0; i < days; i++) {
-    const d = new Date(now.getTime() - i * 86400000);
-    const day = utcDay(d);
-    let stats = emptyDay(day);
-    if (kv && typeof kv.get === 'function') {
-      const keys = [statsKey(day), ...Array.from({ length: STATS_SHARDS }, (_, i) => shardKey(day, i))];
-      const raws = await Promise.all(keys.map((k) => kv.get(k).catch(() => null)));
-      for (const raw of raws) {
-        if (!raw) continue;
-        try {
-          mergeInto(stats, JSON.parse(raw));
-        } catch {
-          // ignore corrupt shard
-        }
-      }
+async function readKvDay(kv, day) {
+  const stats = emptyDay(day);
+  if (!kv || typeof kv.get !== 'function') return stats;
+  const keys = [statsKey(day), ...Array.from({ length: STATS_SHARDS }, (_, i) => shardKey(day, i))];
+  const raws = await Promise.all(keys.map((k) => kv.get(k).catch(() => null)));
+  for (const raw of raws) {
+    if (!raw) continue;
+    try {
+      mergeInto(stats, JSON.parse(raw));
+    } catch {
+      // ignore corrupt shard
     }
+  }
+  return stats;
+}
+
+export async function readStats(env, days = 7, now = new Date()) {
+  const kv = env && env.EINVOICE_KV; // read-only: historical KV counters written before v0.3.1
+  const dayList = [];
+  for (let i = 0; i < days; i++) dayList.push(utcDay(new Date(now.getTime() - i * 86400000)));
+
+  let storage = 'memory';
+  let doDays = null;
+  if (telemetryStub(env)) {
+    try {
+      doDays = await doCall(env, '/read', { days: dayList });
+      storage = 'durable-object-sqlite';
+    } catch {
+      doDays = null;
+    }
+  }
+
+  const out = [];
+  for (const day of dayList) {
+    const stats = await readKvDay(kv, day);
+    const live = doDays ? doDays[day] : memoryFor(env).get(day);
+    if (live) mergeInto(stats, live);
     out.push(stats);
   }
   const totals = { total: 0, paid_402: 0, paid_ok: 0, by_route: {}, by_source: {} };
@@ -205,6 +258,7 @@ export async function readStats(env, days = 7, now = new Date()) {
     timezone: 'UTC',
     privacy: 'aggregate counts only; no invoice contents, XML, PDFs, IPs or PII stored',
     note: 'OPTIONS preflights and GET /api/stats reads are not counted. Days are UTC.',
+    storage,
     days: out,
     totals_7d: totals,
   };

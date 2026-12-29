@@ -457,3 +457,4 @@ export default {
 };
 
 export { parseXmlInvoice, validateInvoice, getFreeRemaining };
+export { TelemetryDO } from './telemetry-do.js';
